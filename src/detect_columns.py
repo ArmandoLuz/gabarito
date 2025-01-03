@@ -60,10 +60,8 @@ def detect_answer_keys_columns(src, confidence_threshold = 0.6):
 
     results = ANSWER_KEYS_DETECTOR.predict(image, conf = confidence_threshold, verbose = False) # Realiza a inferência
 
-    print(results)
-
     # Obtém as coordenadas das colunas detectadas e as ordena
-    columns_coordinates = [coordinates.cpu().numpy() for coordinates in results[0].boxes.xyxy] 
+    columns_coordinates = [coordinates.cpu().numpy() for coordinates in results[0].boxes.xyxy]
     columns_coordinates = sort_coordinates(columns_coordinates)
     
     columns_detected = []

@@ -20,7 +20,6 @@ def binarize(image):
 
     return binary_image
 
-
 def preprocessing_segmentation(binary_image):
     """
         Realiza o préprocessameto das segmentações aplicando duas dilatações seguidas de uma erosão, 
@@ -35,7 +34,6 @@ def preprocessing_segmentation(binary_image):
     kernel = np.ones((2, 2), np.uint8)
 
     dilated_binary_image = binary_dilation(binary_image, footprint = kernel) # Operação de dilatação da area segmentada
-
     dilated_binary_image = binary_dilation(dilated_binary_image, footprint = kernel) 
     preprocessed_binary_image = binary_erosion(dilated_binary_image, footprint = kernel) # Operação de erosão na area segmentada
 
@@ -57,106 +55,104 @@ def calcule_properties(binary_image):
 
     return properties, label_image
 
-def calcule_min_max_area(areas, aditional_limit_factor = 0.3):
+def clean_labeled_region(label_image, label_region):
     """
-        Calcula os tamanhos mínimos e máximos baseado no valor da moda das areas.
+        Elimina uma região baseado em um rótulo.
+    """
+    label_image[label_image == label_region] = 0
+
+    return label_image
+
+def calcule_area_mode(properties):
+    areas = [prop.bbox_area for prop in properties]
+    area_mode = statistics.mode(areas)
+
+    return area_mode
+
+def filter_regions(label_image, properties, area_mode = None):
+    """
+        Realiza a filtragem de regiões rotuladas com base na moda de área do conjunto de regiões.
+        O filtro elimina região que sejam duas vezes maiores que a moda de área, e regiões menores que a moda
+        de área menos um quarto do valor da própria moda.
 
         Params:
-            areas -> lista de com valores de área.
-            aditional_limit_factor -> Fator de aumento dos limites inferior e superior. 
+            label_image -> Imagem com regiões rotuladas.
+            properties -> Conjunto de propriedades de cada região da imagem rotulada.
+            area_mode (Opcional) -> Quando definido, utiliza o valor passando no parâmetro. Quando não definido, calcula com base nas propriedades de região.
 
         Returns:
-            min_area -> área mínima.
-            max_area -> área máxima.
-        
+            Tuple(label_image, new_properties) -> Retorna os argumentos de entrada filtrados.
     """
-    area_mode = statistics.mode(areas) # Calcula a moda da lista de áreas extraidas
+    new_properties = []
 
-    min_area = area_mode - (area_mode * aditional_limit_factor) # Estabelece um limite mínimo e máximo, considerando uma folga de 30% para mais ou para menos.
-    max_area = area_mode + (area_mode * aditional_limit_factor)
-
-    return min_area, max_area
-
-def filter_regions_based_area_property(binary_image, label_image, properties, aditional_limit_factor = 0.3):
-    """
-        Filtra as regiões com base em propriedades de area das regiões.
-
-        Params:
-            binary_image -> Imagem binarizada a ser filtrada.
-            label_image -> Rótulos das regiões da imagem binarizada.
-            properties -> propriedades das regiões correspondentes a imagem binarizada.
-            aditional_limit_factor -> Fator de aumento dos limites inferior e superior. 
-    """
-    areas = [prop.bbox_area for prop in properties] # Pega a área da caixa delimitadora de cada região
-    min_area, max_area = calcule_min_max_area(areas, aditional_limit_factor)
+    if area_mode == None: # Se area_mode for none, um novo valor será calculado com base nas propriedades locais.
+        area_mode = calcule_area_mode(properties)
 
     for prop in properties:
-        if prop.bbox_area < min_area or prop.bbox_area > max_area: # Verifica se a regiõa não se encaixa nos limiares definidos.
-            binary_image[label_image == prop.label] = 0 # Caso não se encaixe, o valor 0 (preto) é atribuido a essa região.
+        if prop.bbox_area > (2 * area_mode) or prop.bbox_area < (area_mode - (area_mode / 4)):
+            label_image = clean_labeled_region(label_image, prop.label)
+        else:
+            new_properties.append(prop)
     
-    return binary_image
+    return label_image, new_properties
 
-def clear_noise(image_label):
+def check_image_dimensions(image):
     """
-        Realiza a limpeza de ruídos (regiões de outras questões que podem 
-        ter sido recortadas junto com uma determinada questão).
+        Realiza a checagem das dimensões de uma imagem. Retorna True se houver dimensões válidas, e False caso contrário.
 
         Params:
-            image_label -> Imagem rotulada da questão.
+            image -> imagem a ser checada.
 
         Returns:
-            image_label -> Imagem sem ruídos.
+            is_valid (bool) -> Booleano indicando se as dimensões são válidas.
     """
-    properties = regionprops(image_label)
 
-    major_area = list(sorted([prop.area_bbox for prop in properties]))[-1]
+    height, width = image.shape
+    is_valid = False if height == 0 or width == 0 else True
 
-    for prop in properties:
-        if prop.area_bbox < (major_area / 3):
-            image_label[image_label == prop.label] = 0
+    return is_valid
 
-    return image_label
-
-def extract_questions(label_image, question_index = 0, aditional_limit_factor = 0.2):
+def extract_questions(label_image, area_mode, question_index = 0, aditional_limit_factor = 0.2):
     """
-        Extrai recortes das questões e suas alternativas.
+        Extrai recortes das questões e suas alternativas através de uma imagem rotulada.
 
         Params:
             label_image -> Rótulos das regiões de uma imagem.
             question_index -> ìndice inicial da questao.
-            aditional_limit_factor -> Fator de aumento dos limites inferior e superior. 
+            aditional_limit_factor -> Fator de aumento do limite superior. 
 
         Returns:
             questions -> Ao final das chamadas recursivas, retorna um dicionário contendo todas as imagens de questões.
     """
     questions = {}
-    properties = regionprops(label_image)
-
+    #NOTA: Pode ser possível calcular a moda baseado nessas propriedades. 
+    #Pode ser mais eficiente pra lidar com distorções, já que a moda pode ir sendo ajustada a medida em que o algoritmo vai lendo as questões.
+    properties = regionprops(label_image) if check_image_dimensions(label_image) else [] 
+        
     if len(properties) > 0:
         min_row, _, max_row, _ = properties[0].bbox # Pega somente as coordenadas do eixo Y.
-        
-        #min_row = 0
-        min_row = int(min_row - (min_row * aditional_limit_factor)) # Estabelece uma folga de 20%
-        max_row = int(max_row + (max_row * aditional_limit_factor))
-
+        max_row = int(max_row + (max_row * aditional_limit_factor)) # Estabelece uma folga de 20% no limite superior
         min_col = 0
         max_col = label_image.shape[1] # Definide as coordenadas do eixo X como sendo a largura total da imagem.
 
-        question_cut = clear_noise(label_image[min_row:max_row, min_col:max_col])
+        question_cut = label_image[min_row:max_row, min_col:max_col]
+        local_region_properties = regionprops(question_cut)
+        question_cut, _ = filter_regions(question_cut, local_region_properties, area_mode)
 
-        questions[str(question_index)] = question_cut
+        if np.sum(question_cut) > 0: # Verifica se a imagem não é uma região vazia.
+            questions[str(question_index)] = question_cut
+        else: # Se for uma região vazia, decrementa o índice para não afetar a contagem das questões.
+            question_index -= 1
         
         remainign_label_image = label_image[max_row:label_image.shape[0], min_col:max_col] # Exclui a parte extraída da imagem.
-
-        # Combina o resultado atual com os resultados restantes
-        remaining_questions = extract_questions(remainign_label_image, question_index + 1)
+        remaining_questions = extract_questions(remainign_label_image, area_mode, question_index + 1) # Combina o resultado atual com os resultados restantes
         questions.update(remaining_questions)
 
     return questions
 
 def question_image_to_lyrics(question_images, confidence_threshold = 0.1):
     """
-        Realiza o mapeamento das regiões para questões e alternativas.
+        Realiza a transformação das imagens de questões para o formato de caracteres e booleanos.
 
         Params:
             question_images -> dicionário contendo o id da questão e a imagem correspondente a ela.
@@ -181,10 +177,10 @@ def question_image_to_lyrics(question_images, confidence_threshold = 0.1):
 
 def make_answer_key(question_lyrics):
     """
-        Constrói o gabarito a partir de um dicionário contendo cada questão com um vetor informando as alternativas marcadas e não marcadas.
+        Constrói o gabarito a partir de um dicionário contendo cada questão com um vetor informando as alternativas marcadas e não marcadas (booleanos).
 
         Params:
-            question_lyrics -> Dicionário contendo cada questão com um vetor informando as alternativas marcadas e não marcadas.
+            question_lyrics -> Dicionário contendo cada questão com um vetor informando as alternativas marcadas e não marcadas (vetor de booleanos).
 
         Results:
             answer_key -> Dicionário informando o id da questão e a opção marcada.
@@ -198,11 +194,11 @@ def make_answer_key(question_lyrics):
             answer_key[id] = None # Questão Anulada.
         else:
             index = np.argmax(answer_choices)
-            answer_key[id] = chr(97 + index)
+            answer_key[id] = chr(97 + index) # Realiza a transformação da posição da alternativa, para o caractere correspondente.
 
     return answer_key
 
-def get_labeled_segmentation(answer_key_column):
+def get_labeled_segmentation_and_properties(answer_key_column):
     """
         Realiza a segmentação, filtragem, e rotulação das questões do gabarito.
 
@@ -210,18 +206,16 @@ def get_labeled_segmentation(answer_key_column):
             answer_key_column -> Imagem RGB de uma coluna do gabarito.
 
         Returns:
-            filtered_image_labels -> Segmentação filtrada e rotulada das questões do gabarito.
+            Tuple(filtered_image_labels, filtered_properties) -> Imagem rotulada e as propriedades filtradas..
     """
     image_gray = rgb2gray(answer_key_column)
         
     binary_image = binarize(image_gray)
     segmentation_preprocessed = preprocessing_segmentation(binary_image)
     segmentation_properties, label_image = calcule_properties(segmentation_preprocessed)
-    
-    filtered_segmentation = filter_regions_based_area_property(segmentation_preprocessed, label_image, segmentation_properties)
-    filtered_image_labels = label(filtered_segmentation)
+    filtered_image_labels, filtered_properties = filter_regions(label_image, segmentation_properties)
 
-    return filtered_image_labels
+    return filtered_image_labels, filtered_properties
 
 def extract_lyrics(list_answer_keys_columns):
     """
@@ -237,20 +231,17 @@ def extract_lyrics(list_answer_keys_columns):
     question_index = 0
 
     for index, answer_key_column in enumerate(list_answer_keys_columns):
-        labeled_segmentation = get_labeled_segmentation(answer_key_column)
+        labeled_segmentation, properties = get_labeled_segmentation_and_properties(answer_key_column)
+        area_mode = calcule_area_mode(properties)
 
-        try:
-            questions_cuts = extract_questions(labeled_segmentation, question_index)
-            question_lyrics = question_image_to_lyrics(questions_cuts)
-            current_answer_key = make_answer_key(question_lyrics)
-            answer_key.update(current_answer_key)
-            question_index = len(answer_key)
-        except:
-            question_index += len(answer_key)
-            print(f"Não foi possível extrair as questões da coluna {index + 1} do gabarito.")
+        #try:
+        questions_cuts = extract_questions(labeled_segmentation, area_mode, question_index)
+        question_lyrics = question_image_to_lyrics(questions_cuts)
+        current_answer_key = make_answer_key(question_lyrics)
+        answer_key.update(current_answer_key)
+        question_index = len(answer_key)
+        #except:
+        #    question_index += len(answer_key)
+        #    print(f"Não foi possível extrair as questões da coluna {index + 1} do gabarito.")
 
     return answer_key
-
-
-
-
