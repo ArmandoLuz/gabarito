@@ -2,7 +2,8 @@ from skimage.io import imread
 from ultralytics import YOLO
 import torch
 
-MODEL_PATH = "weights_yolov11n/best.pt"
+MODEL_VERSION = 'v2'
+MODEL_PATH = f"weights_yolov11n/{MODEL_VERSION}/best.pt"
 ANSWER_KEYS_DETECTOR = YOLO(MODEL_PATH) # Carrega o modelo treinado.
 
 DEVICE = torch.device("cpu") # Move o modelo para o processamento em CPU.

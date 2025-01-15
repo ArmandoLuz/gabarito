@@ -12,9 +12,9 @@ def processing_image_to_answer_lyrics(path):
             lyrics -> Respostas do gabarito.
     """
 
-    columns = detect_answer_keys_columns(path, confidence_threshold = 0.6)
+    columns = detect_answer_keys_columns(path, confidence_threshold = 0.8)
     lyrics = extract_lyrics(columns)
 
     return lyrics
 
-print(processing_image_to_answer_lyrics("data/1.jpg"))
+print(processing_image_to_answer_lyrics("data/13.jpg"))
