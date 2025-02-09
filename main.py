@@ -17,4 +17,4 @@ def processing_image_to_answer_lyrics(path):
 
     return lyrics
 
-print(processing_image_to_answer_lyrics("data/13.jpg"))
+print(processing_image_to_answer_lyrics("teste/10.jpg"))
